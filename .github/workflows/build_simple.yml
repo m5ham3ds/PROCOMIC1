@@ -1,0 +1,51 @@
+name: Build ProComic Extension
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          java-version: 17
+          distribution: temurin
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Apply spotless formatting
+        run: ./gradlew spotlessApply
+
+      - name: Build ProComic 1.6.10
+        run: ./gradlew :src:ar:procomic:assembleRelease
+
+      - name: Prepare a single APK at the artifact root
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk_dir="src/ar/procomic/build/outputs/apk"
+          mapfile -t apks < <(find "$apk_dir" -type f -name '*.apk' -print | sort)
+          if [[ ${#apks[@]} -ne 1 ]]; then
+            printf 'Expected exactly one release APK, found %s:\n' "${#apks[@]}" >&2
+            printf '  %s\n' "${apks[@]}" >&2
+            exit 1
+          fi
+          mkdir -p dist
+          cp "${apks[0]}" dist/ProComic-AR-1.6.10.apk
+          test -s dist/ProComic-AR-1.6.10.apk
+          sha256sum dist/ProComic-AR-1.6.10.apk
+
+      - name: Upload APK only
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProComic-AR-1.6.10
+          path: dist/ProComic-AR-1.6.10.apk
+          if-no-files-found: error
+          retention-days: 7
