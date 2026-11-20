@@ -5,12 +5,14 @@
     const fetched = performance
         .getEntriesByType('resource')
         .some((entry) => entry.name.includes('/chapter-deferred-media/') && entry.responseEnd > 0);
-    const challengeText = (document.body?.innerText || '').toLowerCase();
-    if (/(تم رصد نشاط غير معتاد|زيارة مشبوهة|لا يمكنك إكمال القراءة من المتصفح كزائر|استكمل قراءة باقي الفصول عبر تطبيق|unusual activity|suspicious visit|continue reading.*official app)/i.test(challengeText)) {
-        return { blocked: true };
-    }
     const row = document.querySelector('[data-reader-image-row]');
-    if (!row) return {};
+    if (!row) {
+        const challengeText = (document.body?.innerText || '').toLowerCase();
+        if (/(تم رصد نشاط غير معتاد|زيارة مشبوهة|لا يمكنك إكمال القراءة من المتصفح كزائر|استكمل قراءة باقي الفصول عبر تطبيق|unusual activity|suspicious visit|continue reading.*official app)/i.test(challengeText)) {
+            return { blocked: true };
+        }
+        return {};
+    }
     const list = row.parentElement;
     // The reader's status row: its security check before the remaining pages, "loading the remaining pages" after,
     // with a reload button when that failed.
@@ -30,7 +32,7 @@
     const images = [...slot.querySelectorAll('img')].filter((image) => {
         const source = image.currentSrc || image.src;
         return /^https?:\/\/(?:[^/]+\.)*procomic\.im\/(i\/|chapters\/|api\/cdn-image\?)/i.test(source) &&
-            image.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+            image.checkVisibility({ visibilityProperty: true });
     });
 
     // The reader loads images lazily, as they come near the screen. Once it has assigned a real

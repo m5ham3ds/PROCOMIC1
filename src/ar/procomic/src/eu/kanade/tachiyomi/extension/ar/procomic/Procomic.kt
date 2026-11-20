@@ -341,7 +341,7 @@ abstract class Procomic :
         private var reader: WebMessageReplyProxy? = null
         private val images = ConcurrentHashMap<String, CompletableDeferred<ByteArray>>()
         // Serialize only DOM/viewport capture within this WebView. Image-byte downloads run outside this lock.
-        private val slotMutex = Mutex()
+        private val pageCaptureMutex = Mutex()
         private var lastSlotCapture: TimeMark? = null
         private var reloads = 0
         private var reloaded: Double? = null
@@ -493,12 +493,14 @@ abstract class Procomic :
             return proxyRequest(request, client) { tag(SharedImage::class.java, SharedImage(image)) }
         }
 
-        suspend fun pageCount(): Int = waitFor(null) { slot(0).count }
+        suspend fun pageCount(): Int = pageCaptureMutex.withLock { waitFor(null) { slot(0).count } }
 
         suspend fun page(index: Int, call: Call): Buffer {
             // A separate page request is issued for each image by Mihon. Do not serialize the whole
             // request: the site reader and Mihon's page downloader are designed to handle pages in parallel.
-            val slot = waitFor(call) { slot(index).takeIf { it.url != null || it.pieces != null } }
+            val slot = pageCaptureMutex.withLock {
+                waitFor(call) { slot(index).takeIf { it.url != null || it.pieces != null } }
+            }
             val origin = slot.origin ?: throw IOException("Missing reader origin, open the chapter again")
             if (origin.toHttpUrlOrNull()?.host !in hosts) {
                 throw IOException("Unexpected page origin, open the chapter in WebView")
@@ -541,26 +543,20 @@ abstract class Procomic :
             if (closed) throw failure?.let { it as? IOException ?: IOException(it) } ?: IOException("The reader was closed, open the chapter again")
             started.await()
 
-            // This lock protects the single lazy WebView viewport only. It is deliberately released
-            // as soon as the slot's URLs are captured; image downloads and stitching remain concurrent.
-            val evaluation = slotMutex.withLock {
-                if (closed) return@withLock null
-                val currentReader = reader ?: return@withLock null
-                val previous = lastSlotCapture
-                if (previous != null) {
-                    val elapsed = previous.elapsedNow()
-                    if (elapsed < SLOT_CAPTURE_INTERVAL) delay(SLOT_CAPTURE_INTERVAL - elapsed)
-                }
-                val script = "(${javaClass.getResource("/assets/slot.js")!!.readText()})($index)"
-                val result = withTimeoutOrNull(SCRIPT_TIMEOUT) {
-                    suspendCancellableCoroutine { continuation -> currentReader.evaluateJs(script) { continuation.resume(it) } }
-                }
-                lastSlotCapture = TimeSource.Monotonic.markNow()
-                currentReader to result
-            } ?: return SlotDto()
-
-            val currentReader = evaluation.first
-            val slot = evaluation.second?.parseAs<SlotDto?>() ?: return SlotDto()
+            // pageCaptureMutex keeps this lazy WebView viewport on the requested page until its
+            // CDN URLs are discoverable. page() releases that mutex before downloading image bytes.
+            val currentReader = reader ?: return SlotDto()
+            val previous = lastSlotCapture
+            if (previous != null) {
+                val elapsed = previous.elapsedNow()
+                if (elapsed < SLOT_CAPTURE_INTERVAL) delay(SLOT_CAPTURE_INTERVAL - elapsed)
+            }
+            val script = "(${javaClass.getResource("/assets/slot.js")!!.readText()})($index)"
+            val result = withTimeoutOrNull(SCRIPT_TIMEOUT) {
+                suspendCancellableCoroutine { continuation -> currentReader.evaluateJs(script) { continuation.resume(it) } }
+            }
+            lastSlotCapture = TimeSource.Monotonic.markNow()
+            val slot = result?.parseAs<SlotDto?>() ?: return SlotDto()
             if (slot.blocked) {
                 throw IOException("ProComic is blocking guest browser reading. Use the site's supported reading method to continue.")
             }
@@ -578,7 +574,7 @@ abstract class Procomic :
                     throw IOException("The site is not responding, try again later")
                 }
             }
-            slotMutex.withLock { currentReader.evaluateJs("location.reload()") }
+            currentReader.evaluateJs("location.reload()")
             return SlotDto()
         }
 
