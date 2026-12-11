@@ -125,8 +125,7 @@ abstract class Procomic :
     )
 
     // The reader serves page images from the root CDN domain and its subdomains.
-    private fun isImageHost(host: String?): Boolean =
-        host == IMAGE_ROOT_DOMAIN || host?.endsWith(IMAGE_DOMAIN) == true
+    private fun isImageHost(host: String?): Boolean = host == IMAGE_ROOT_DOMAIN || host?.endsWith(IMAGE_DOMAIN) == true
 
     @Volatile private var listToken: String? = null
     private val listTokenMutex = Mutex()
@@ -340,6 +339,7 @@ abstract class Procomic :
         @Volatile
         private var reader: WebMessageReplyProxy? = null
         private val images = ConcurrentHashMap<String, CompletableDeferred<ByteArray>>()
+
         // Serialize only DOM/viewport capture within this WebView. Image-byte downloads run outside this lock.
         private val pageCaptureMutex = Mutex()
         private var lastSlotCapture: TimeMark? = null
@@ -657,7 +657,6 @@ abstract class Procomic :
                 }
             }
         }
-
     }
 
     // The site often stops sending an API response just before its end. Read API bodies in full here, so a
@@ -684,9 +683,11 @@ abstract class Procomic :
         try {
             val response = chain.proceed(chain.request())
             if (!response.isSuccessful) {
-                image.cancel(CancellationException("Shared image request failed with HTTP ${response.code}").apply {
-                    initCause(HttpException(response.code))
-                })
+                image.cancel(
+                    CancellationException("Shared image request failed with HTTP ${response.code}").apply {
+                        initCause(HttpException(response.code))
+                    },
+                )
                 return response
             }
             val contentType = response.body.contentType()?.toString()
@@ -825,6 +826,7 @@ abstract class Procomic :
         private val IDLE_TIMEOUT = 5.minutes
         private val PAGE_TIMEOUT = 2.minutes
         private val IMAGE_TIMEOUT = 5.seconds
+
         // Allow the WebView resource interceptor to register the image before using a direct CDN fallback.
         private val SHARED_IMAGE_GRACE = 200.milliseconds
         private val SHARED_IMAGE_POLL = 25.milliseconds
