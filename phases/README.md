@@ -1,5 +1,7 @@
 # تقارير فحص مستودع PROCOMIC1
 
+> **ابدأ من هنا عند إرسال رابط نسخة ProComic أحدث:** اقرأ [التقرير 09 — سياسة المزامنة الكاملة](09-upstream-full-replacement-policy.md) قبل أي تعديل. يحدد هذا التقرير استبدال مجلد الامتداد كاملًا بملفات upstream، ثم إعادة إضافة خيار «التصفح دون حماية» وحده من تخصيصات النسخة المحلية. وهو المرجع التنفيذي للتحديثات القادمة، بينما التقرير 08 سجل تاريخي لعملية سابقة.
+
 **تاريخ الفحص:** 11 ديسمبر 2026  
 **المستودع:** https://github.com/m5ham3ds/PROCOMIC1  
 **الفرع المفحوص:** main  
@@ -22,7 +24,8 @@
 | [05-security-review.md](05-security-review.md) | إعدادات الأمان والخصوصية والتوقيع وإدارة الاعتماديات. |
 | [06-findings-roadmap.md](06-findings-roadmap.md) | سجل المخاطر وترتيب الإصلاحات وخطة المراحل المقترحة. |
 | [07-evidence-limitations.md](07-evidence-limitations.md) | الأدلة وروابطها وحدود ما أمكن التحقق منه. |
-| [08-upstream-sync-download.md](08-upstream-sync-download.md) | الدمج الانتقائي لإصلاحات upstream وتحسين التنزيل وخيارات Mihon. |
+| [08-upstream-sync-download.md](08-upstream-sync-download.md) | سجل الدمج الانتقائي السابق وتحسين التنزيل؛ ليس سياسة التحديثات القادمة. |
+| **[09-upstream-full-replacement-policy.md](09-upstream-full-replacement-policy.md)** | **التعليمات الإلزامية للتحديثات القادمة: استبدال مجلد ProComic كاملًا بملفات upstream ثم إعادة إضافة خيار «التصفح دون حماية» وحده من التخصيصات المحلية.** |
 
 ## ملخص تنفيذي
 
