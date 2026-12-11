@@ -884,7 +884,7 @@ private fun ByteArray.isSupportedImagePayload(contentType: String? = null): Bool
         (
             ascii(0, 4) == "\u0000\u0000\u0000\u000C" && ascii(4, 4) == "JXL " &&
                 unsigned(8) == 0x0D && unsigned(9) == 0x0A && unsigned(10) == 0x87 && unsigned(11) == 0x0A
-        )
+            )
     val tiff = (ascii(0, 2) == "II" && unsigned(2) == 0x2A && unsigned(3) == 0x00) ||
         (ascii(0, 2) == "MM" && unsigned(2) == 0x00 && unsigned(3) == 0x2A)
     val bmp = ascii(0, 2) == "BM"
