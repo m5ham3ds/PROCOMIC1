@@ -111,7 +111,7 @@ abstract class Procomic :
     override fun OkHttpClient.Builder.configureClient() = this
         // The listing API 403s requests closer than about 5 s apart.
         .rateLimit(1, 5.seconds) { it.encodedPath == "/api/public/content" }
-        .rateLimit(3) { it.host in hosts || isImageHost(it.host) }
+        .rateLimit(3) { it.host in hosts }
         .addCookie({ siteHost }, ::safeBrowsingCookies)
         .addCookie({ mirrorHost }, ::safeBrowsingCookies)
         .addInterceptor(::retryStalls)
@@ -208,7 +208,7 @@ abstract class Procomic :
 
     private val seriesUrl get() = "$baseUrl/$lang/series"
 
-    private fun listHeaders(token: String?) = token?.let { headers.newBuilder().set("x-turnstile-token", it).build() } ?: headers
+    private fun listHeaders(token: String?) = token?.let { headersBuilder().set("x-turnstile-token", it).build() } ?: headers
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         if (url.host !in hosts) return null
@@ -487,7 +487,7 @@ abstract class Procomic :
         // Sends the reader's page images through the source's client, which keeps a copy for the app.
         private fun WebViewScope<Unit>.share(request: WebResourceRequest): WebResourceResponse? {
             val url = request.url
-            if (request.method != "GET" || !isImageHost(url.host) || IMAGE_PATHS.none(url.path.orEmpty()::startsWith)) return null
+            if (request.method != "GET" || "Origin" in request.requestHeaders || !isImageHost(url.host) || IMAGE_PATHS.none(url.path.orEmpty()::startsWith)) return null
             // A failed load (a cancelled deferred) starts over.
             val image = images.compute(url.toString()) { _, old -> old?.takeUnless { it.isCancelled } ?: CompletableDeferred() }!!
             return proxyRequest(request, client) { tag(SharedImage::class.java, SharedImage(image)) }
@@ -648,7 +648,11 @@ abstract class Procomic :
                     }
                     if (!retryable || attempt >= IMAGE_RETRY_ATTEMPTS) throw e
                     attempt++
-                    val backoff = if (e is HttpException && e.code == 429) 2000L * attempt else IMAGE_RETRY_DELAY * attempt
+                    val backoff = if (e is HttpException && e.code == 429) {
+                        2000L * attempt
+                    } else {
+                        minOf(IMAGE_RETRY_MAX_DELAY, IMAGE_RETRY_DELAY * (1L shl (attempt - 1)))
+                    }
                     delay(backoff)
                 }
             }
@@ -789,8 +793,8 @@ abstract class Procomic :
 
         SwitchPreferenceCompat(screen.context).apply {
             key = SHOW_SENSITIVE_KEY
-            title = "إظهار المحتوى الحساس"
-            summary = "عرض الأعمال التي يحجبها التصفح الآمن عند تسجيل الدخول وامتلاك صلاحية الوصول"
+            title = "التصفح دون حماية"
+            summary = "إيقاف Cookie التصفح الآمن لموقع ProComic؛ لا يمنح صلاحية الوصول إلى الأعمال أو الفصول المقفلة"
             setDefaultValue(false)
         }.also(screen::addPreference)
     }
@@ -827,8 +831,9 @@ abstract class Procomic :
         // The reader's viewport is lazy and singular. Pace only scroll/DOM captures, not image downloads.
         private val SLOT_CAPTURE_INTERVAL = 350.milliseconds
         private val CALL_CANCELLATION_POLL = 100.milliseconds
-        private const val IMAGE_RETRY_ATTEMPTS = 2
+        private const val IMAGE_RETRY_ATTEMPTS = 5
         private const val IMAGE_RETRY_DELAY = 500L
+        private const val IMAGE_RETRY_MAX_DELAY = 8000L
         private val RETRYABLE_IMAGE_CODES = setOf(408, 425, 429, 500, 502, 503, 504)
         private val SCRIPT_TIMEOUT = 10.seconds
 

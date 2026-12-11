@@ -30,6 +30,7 @@
     // Opacity may be animated by the reader. It is not a reliable signal that a real page/slice should be omitted.
     // Use currentSrc so responsive/CDN-selected resources are reported exactly as the WebView loaded them.
     const images = [...slot.querySelectorAll('img')].filter((image) => {
+        if (image.hasAttribute('srcset')) return false;
         const source = image.currentSrc || image.src;
         return /^https?:\/\/(?:[^/]+\.)*procomic\.im\/(i\/|chapters\/|api\/cdn-image\?)/i.test(source) &&
             image.checkVisibility({ visibilityProperty: true });

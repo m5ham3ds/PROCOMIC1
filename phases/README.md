@@ -22,6 +22,7 @@
 | [05-security-review.md](05-security-review.md) | إعدادات الأمان والخصوصية والتوقيع وإدارة الاعتماديات. |
 | [06-findings-roadmap.md](06-findings-roadmap.md) | سجل المخاطر وترتيب الإصلاحات وخطة المراحل المقترحة. |
 | [07-evidence-limitations.md](07-evidence-limitations.md) | الأدلة وروابطها وحدود ما أمكن التحقق منه. |
+| [08-upstream-sync-download.md](08-upstream-sync-download.md) | الدمج الانتقائي لإصلاحات upstream وتحسين التنزيل وخيارات Mihon. |
 
 ## ملخص تنفيذي
 
