@@ -20,10 +20,13 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Apply spotless formatting
-        run: ./gradlew spotlessApply
+      - name: Verify formatting
+        run: ./gradlew spotlessCheck
 
-      - name: Build ProComic 1.6.10
+      - name: Run core unit tests
+        run: ./gradlew :core:test
+
+      - name: Build ProComic 1.6.13
         run: ./gradlew :src:ar:procomic:assembleRelease
 
       - name: Prepare a single APK at the artifact root
@@ -38,14 +41,14 @@ jobs:
             exit 1
           fi
           mkdir -p dist
-          cp "${apks[0]}" dist/ProComic-AR-1.6.10.apk
-          test -s dist/ProComic-AR-1.6.10.apk
-          sha256sum dist/ProComic-AR-1.6.10.apk
+          cp "${apks[0]}" dist/ProComic-AR-1.6.13.apk
+          test -s dist/ProComic-AR-1.6.13.apk
+          sha256sum dist/ProComic-AR-1.6.13.apk
 
       - name: Upload APK only
         uses: actions/upload-artifact@v4
         with:
-          name: ProComic-AR-1.6.10
-          path: dist/ProComic-AR-1.6.10.apk
+          name: ProComic-AR-1.6.13
+          path: dist/ProComic-AR-1.6.13.apk
           if-no-files-found: error
           retention-days: 7
