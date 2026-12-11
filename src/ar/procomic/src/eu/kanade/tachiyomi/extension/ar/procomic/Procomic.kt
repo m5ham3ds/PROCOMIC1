@@ -830,6 +830,7 @@ abstract class Procomic :
         // Allow the WebView resource interceptor to register the image before using a direct CDN fallback.
         private val SHARED_IMAGE_GRACE = 200.milliseconds
         private val SHARED_IMAGE_POLL = 25.milliseconds
+
         // The reader's viewport is lazy and singular. Pace only scroll/DOM captures, not image downloads.
         private val SLOT_CAPTURE_INTERVAL = 350.milliseconds
         private val CALL_CANCELLATION_POLL = 100.milliseconds
@@ -864,7 +865,6 @@ private fun layOutHidden(view: View) {
 // A page image the reader loads, kept for the app.
 private class SharedImage(val image: CompletableDeferred<ByteArray>)
 
-
 // Avoid treating successful HTML/JSON challenge responses as readable chapter images.
 private fun ByteArray.isSupportedImagePayload(contentType: String? = null): Boolean {
     if (size < 12) return false
@@ -881,8 +881,10 @@ private fun ByteArray.isSupportedImagePayload(contentType: String? = null): Bool
         "avif", "avis", "heic", "heix", "hevc", "hevx", "heis", "hevm", "mif1", "msf1",
     )
     val jpegXl = (unsigned(0) == 0xFF && unsigned(1) == 0x0A) ||
-        (ascii(0, 4) == "\u0000\u0000\u0000\u000C" && ascii(4, 4) == "JXL " &&
-            unsigned(8) == 0x0D && unsigned(9) == 0x0A && unsigned(10) == 0x87 && unsigned(11) == 0x0A)
+        (
+            ascii(0, 4) == "\u0000\u0000\u0000\u000C" && ascii(4, 4) == "JXL " &&
+                unsigned(8) == 0x0D && unsigned(9) == 0x0A && unsigned(10) == 0x87 && unsigned(11) == 0x0A
+        )
     val tiff = (ascii(0, 2) == "II" && unsigned(2) == 0x2A && unsigned(3) == 0x00) ||
         (ascii(0, 2) == "MM" && unsigned(2) == 0x00 && unsigned(3) == 0x2A)
     val bmp = ascii(0, 2) == "BM"
