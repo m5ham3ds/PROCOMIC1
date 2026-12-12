@@ -78,6 +78,9 @@ import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -895,7 +898,6 @@ private fun layOutHidden(view: View) {
     view.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
 }
 
-
 private class ImageHttpException(
     val code: Int,
     val retryAfterMillis: Long?,
@@ -907,11 +909,11 @@ private fun retryAfterMillis(value: String?): Long? {
     val header = value?.trim()?.takeIf(String::isNotEmpty) ?: return null
     header.toLongOrNull()?.let { return (it * 1000L).coerceAtLeast(0L) }
     return runCatching {
-        val retryAt = java.time.ZonedDateTime.parse(
-            header,
-            java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME,
-        ).toInstant()
-        java.time.Duration.between(java.time.Instant.now(), retryAt).toMillis().coerceAtLeast(0L)
+        val formatter = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("GMT")
+            isLenient = false
+        }
+        (formatter.parse(header)?.time?.minus(System.currentTimeMillis()))?.coerceAtLeast(0L)
     }.getOrNull()
 }
 
