@@ -90,6 +90,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -496,36 +497,43 @@ abstract class Procomic :
             return proxyRequest(request, client) { tag(SharedImage::class.java, SharedImage(image)) }
         }
 
-        suspend fun pageCount(): Int = pageCaptureMutex.withLock { waitFor(null) { slot(0).count } }
+        suspend fun pageCount(): Int = waitFor(null) {
+            pageCaptureMutex.withLock { slot(0).count }
+        }
 
-        suspend fun page(index: Int, call: Call): Buffer {
-            // A separate page request is issued for each image by Mihon. Do not serialize the whole
-            // request: the site reader and Mihon's page downloader are designed to handle pages in parallel.
-            val slot = pageCaptureMutex.withLock {
-                waitFor(call) { slot(index).takeIf { it.url != null || it.pieces != null } }
-            }
-            val origin = slot.origin ?: throw IOException("Missing reader origin, open the chapter again")
-            if (origin.toHttpUrlOrNull()?.host !in hosts) {
-                throw IOException("Unexpected page origin, open the chapter in WebView")
-            }
-            val urls = listOfNotNull(slot.url) + slot.pieces.orEmpty().map { it.url }
-            if (urls.isEmpty() || urls.any { !isImageHost(it.toHttpUrlOrNull()?.host) }) {
-                throw IOException("Unexpected page image URL, open the chapter in WebView")
-            }
+        suspend fun page(index: Int, call: Call): Buffer = withCallCancellation(call) {
+            // Mihon holds a source page slot until this call returns. Bound the full operation so a
+            // stalled WebView/CDN request cannot retain that slot indefinitely.
+            val result = withTimeoutOrNull(PAGE_OPERATION_TIMEOUT) {
+                // The reader has one viewport. Lock one DOM capture at a time, not the entire wait:
+                // otherwise one page that never appears blocks every other page behind the mutex.
+                val slot = waitFor(call, PAGE_CAPTURE_TIMEOUT) {
+                    pageCaptureMutex.withLock {
+                        slot(index).takeIf { it.url != null || it.pieces != null }
+                    }
+                }
+                val origin = slot.origin ?: throw IOException("Missing reader origin, open the chapter again")
+                if (origin.toHttpUrlOrNull()?.host !in hosts) {
+                    throw IOException("Unexpected page origin, open the chapter in WebView")
+                }
+                val urls = listOfNotNull(slot.url) + slot.pieces.orEmpty().map { it.url }
+                if (urls.isEmpty() || urls.any { !isImageHost(it.toHttpUrlOrNull()?.host) }) {
+                    throw IOException("Unexpected page image URL, open the chapter in WebView")
+                }
 
-            // Give the WebView request interceptor a brief chance to register shared image promises.
-            // This avoids racing a second direct CDN request against the browser's own image request.
-            val sharedImages = awaitSharedImages(urls, call)
-            return try {
-                withCallCancellation(call) {
+                // Give the WebView request interceptor a brief chance to register shared image promises.
+                // This avoids racing a second direct CDN request against the browser's own image request.
+                val sharedImages = awaitSharedImages(urls, call)
+                try {
                     slot.url?.let { Buffer().write(image(it, origin, call, sharedImages[it])) }
                         ?: stitch(slot.pieces ?: throw IOException("The reader returned an empty page")) {
                             image(it, origin, call, sharedImages[it])
                         }
+                } finally {
+                    sharedImages.forEach { (url, shared) -> images.remove(url, shared) }
                 }
-            } finally {
-                sharedImages.forEach { (url, shared) -> images.remove(url, shared) }
-            }
+            } ?: throw IOException("Timed out while loading a ProComic page; retry the chapter")
+            result
         }
 
         private suspend fun awaitSharedImages(
@@ -581,20 +589,26 @@ abstract class Procomic :
             return SlotDto()
         }
 
-        private suspend fun <T : Any> waitFor(call: Call?, block: suspend () -> T?): T = withTimeoutOrNull(PAGE_TIMEOUT) {
-            var result = block()
+        private suspend fun <T : Any> waitFor(
+            call: Call?,
+            timeout: Duration = PAGE_TIMEOUT,
+            block: suspend () -> T?,
+        ): T = withTimeoutOrNull(timeout) {
+            var result: T? = null
             while (result == null) {
+                // Check before touching WebView so an already-canceled queue item does no more work.
                 if (call?.isCanceled() == true) throw IOException("Canceled")
-                delay(POLL_INTERVAL)
                 result = block()
+                if (result == null) delay(POLL_INTERVAL)
             }
             result
         } ?: throw IOException("No pages found, open the chapter in WebView")
 
-        // Watch the original Mihon call while a separate CDN request is in flight. An OkHttp
+        // Watch the original Mihon call from before it waits for the viewport mutex. An OkHttp
         // interceptor's runBlocking coroutine is not cancelled automatically when its outer Call is
-        // cancelled, so without this watcher a paused download can keep occupying a worker thread.
+        // cancelled, so this must cover lock acquisition, DOM polling, shared-image waiting and bytes.
         private suspend fun <T> withCallCancellation(call: Call, block: suspend () -> T): T = coroutineScope {
+            if (call.isCanceled()) throw IOException("Canceled")
             val watcher = launch {
                 while (!call.isCanceled()) delay(CALL_CANCELLATION_POLL)
                 throw IOException("Canceled")
@@ -857,6 +871,8 @@ abstract class Procomic :
         private val SESSION_TIMEOUT = 2.hours
         private val IDLE_TIMEOUT = 5.minutes
         private val PAGE_TIMEOUT = 2.minutes
+        private val PAGE_CAPTURE_TIMEOUT = 45.seconds
+        private val PAGE_OPERATION_TIMEOUT = 90.seconds
         private val IMAGE_TIMEOUT = 5.seconds
 
         // Allow the WebView resource interceptor to register the image before using a direct CDN fallback.

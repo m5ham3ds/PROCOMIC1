@@ -27,6 +27,7 @@
 | [08-upstream-sync-download.md](08-upstream-sync-download.md) | سجل الدمج الانتقائي السابق وتحسين التنزيل؛ ليس سياسة التحديثات القادمة. |
 | **[09-upstream-full-replacement-policy.md](09-upstream-full-replacement-policy.md)** | **التعليمات الإلزامية للتحديثات القادمة: استبدال مجلد ProComic كاملًا بملفات upstream ثم إعادة إضافة خيار «التصفح دون حماية» وحده من التخصيصات المحلية.** |
 | [10-download-reliability-and-site-safety.md](10-download-reliability-and-site-safety.md) | تشخيص سلسلة التنزيل، حماية المضيفين والكوكيز، وتحسين إعادة المحاولة دون تجاوز فحوص الموقع. |
+| [11-prevent-download-queue-stalls.md](11-prevent-download-queue-stalls.md) | إصلاح احتجاز خانات Mihon بسبب قفل viewport ومراقبة إلغاء الطلبات المتأخرة. |
 
 ## ملخص تنفيذي
 
