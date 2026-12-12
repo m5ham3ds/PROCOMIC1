@@ -630,11 +630,14 @@ abstract class Procomic :
                 lastUsed = TimeSource.Monotonic.markNow()
                 if (call.isCanceled()) throw IOException("Canceled")
                 try {
-                    return client.get(url, Fetch.IMAGE.from("$origin/")).use { response ->
+                    return client.get(url, Fetch.IMAGE.from("$origin/"), ensureSuccess = false).use { response ->
+                        if (!response.isSuccessful) {
+                            throw ImageHttpException(response.code, retryAfterMillis(response.header("Retry-After")))
+                        }
                         val contentType = response.body.contentType()?.toString()
                         response.body.bytes().also {
                             if (!it.isSupportedImagePayload(contentType)) {
-                                throw IOException("The CDN returned a non-image response")
+                                throw InvalidImagePayloadException()
                             }
                         }
                     }
@@ -642,16 +645,32 @@ abstract class Procomic :
                     if (call.isCanceled()) throw IOException("Canceled", e)
                     if (e is CancellationException) throw e
                     val retryable = when (e) {
-                        is HttpException -> e.code in RETRYABLE_IMAGE_CODES
+                        is ImageHttpException -> e.code in RETRYABLE_IMAGE_CODES
+                        is InvalidImagePayloadException -> false
                         is IOException -> true
                         else -> false
                     }
-                    if (!retryable || attempt >= IMAGE_RETRY_ATTEMPTS) throw e
+                    if (!retryable || attempt >= IMAGE_RETRY_ATTEMPTS) {
+                        if (e is ImageHttpException && e.code in setOf(401, 403)) {
+                            throw IOException(
+                                "The site or CDN rejected the image request (HTTP ${e.code}). " +
+                                    "Complete any security check in the site's reader, then retry the chapter.",
+                                e,
+                            )
+                        }
+                        throw e
+                    }
                     attempt++
-                    val backoff = if (e is HttpException && e.code == 429) {
-                        2000L * attempt
-                    } else {
-                        minOf(IMAGE_RETRY_MAX_DELAY, IMAGE_RETRY_DELAY * (1L shl (attempt - 1)))
+                    val serverDelay = (e as? ImageHttpException)?.retryAfterMillis
+                    val backoff = when {
+                        serverDelay != null -> {
+                            if (serverDelay > MAX_RETRY_AFTER_DELAY) {
+                                throw IOException("The server requested a longer retry delay; try the chapter again later.", e)
+                            }
+                            serverDelay
+                        }
+                        e is ImageHttpException && e.code == 429 -> RATE_LIMIT_RETRY_DELAY
+                        else -> minOf(IMAGE_RETRY_MAX_DELAY, IMAGE_RETRY_DELAY * (1L shl (attempt - 1)))
                     }
                     delay(backoff)
                 }
@@ -664,16 +683,26 @@ abstract class Procomic :
     private fun retryStalls(chain: Interceptor.Chain): Response {
         val request = chain.request()
         if (request.url.host !in hosts || !request.url.encodedPath.startsWith("/api/")) return chain.proceed(request)
+        val call = chain.call()
         val stallChain = chain.withReadTimeout(STALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        var attempt = 1
+        var attempts = 0
         while (true) {
+            if (call.isCanceled()) throw IOException("Canceled")
+            attempts++
             try {
                 val response = stallChain.proceed(request)
                 val body = response.body.use { it.bytes().toResponseBody(it.contentType()) }
                 return response.newBuilder().body(body).build()
             } catch (e: IOException) {
-                // A stall shows up as a read timeout, or as `IOException: timeout` from an HTTP/2 stream.
-                if (attempt++ == STALL_ATTEMPTS) throw e
+                // Do not restart an API request Mihon has already cancelled.
+                if (call.isCanceled() || attempts >= STALL_ATTEMPTS) throw e
+                val backoff = minOf(STALL_RETRY_MAX_DELAY, STALL_RETRY_DELAY * (1L shl (attempts - 1)))
+                try {
+                    TimeUnit.MILLISECONDS.sleep(backoff)
+                } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw IOException("Interrupted while retrying a stalled ProComic API request", interrupted)
+                }
             }
         }
     }
@@ -845,6 +874,10 @@ abstract class Procomic :
 
         private const val STALL_TIMEOUT_SECONDS = 5
         private const val STALL_ATTEMPTS = 4
+        private const val STALL_RETRY_DELAY = 300L
+        private const val STALL_RETRY_MAX_DELAY = 1200L
+        private const val RATE_LIMIT_RETRY_DELAY = 5000L
+        private const val MAX_RETRY_AFTER_DELAY = 60000L
         private const val SHOW_LOCKED_KEY = "showLockedChapters"
         private const val SHOW_SENSITIVE_KEY = "showSensitiveContent"
         private const val SAFE_BROWSING_COOKIE = "safe_browsing"
@@ -860,6 +893,26 @@ private fun layOutHidden(view: View) {
         View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, View.MeasureSpec.EXACTLY),
     )
     view.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
+}
+
+
+private class ImageHttpException(
+    val code: Int,
+    val retryAfterMillis: Long?,
+) : IOException("The CDN returned HTTP $code")
+
+private class InvalidImagePayloadException : IOException("The CDN returned a non-image response")
+
+private fun retryAfterMillis(value: String?): Long? {
+    val header = value?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    header.toLongOrNull()?.let { return (it * 1000L).coerceAtLeast(0L) }
+    return runCatching {
+        val retryAt = java.time.ZonedDateTime.parse(
+            header,
+            java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME,
+        ).toInstant()
+        java.time.Duration.between(java.time.Instant.now(), retryAt).toMillis().coerceAtLeast(0L)
+    }.getOrNull()
 }
 
 // A page image the reader loads, kept for the app.
